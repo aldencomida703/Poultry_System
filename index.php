@@ -1,181 +1,23 @@
 <?php
 session_start();
-include_once('conn.php');
+$active_form = $_SESSION['active_form'] ?? '';
 
-// Handle login
-if (isset($_POST['login'])) {
-    $username = trim($_POST['username']);
-    $password = trim($_POST['password']);
-
-    if (empty($username) || empty($password)) {
-        $_SESSION['login_error'] = "Please enter username and password";
-        $_SESSION['active_form'] = "login";
-        header("Location: index.php");
-        exit();
-    }
-
-    $stmt = $conn->prepare("
-        SELECT u.user_id, u.username, u.password, u.role, c.email, c.first_name
-        FROM tb_users u 
-        LEFT JOIN tb_customers c ON u.user_id = c.user_id 
-        WHERE u.username = ?
-    ");
-
-    $stmt->execute([$username]);
-    $user = $stmt->fetch(PDO::FETCH_ASSOC);
-
-    if ($user && $password === $user['password']) {
-        $_SESSION['user_id'] = $user['user_id'];
-        $_SESSION['username'] = $user['username'];
-        $_SESSION['first_name'] = $user['first_name'] ?? $user['username'];
-        $_SESSION['email'] = $user['email'] ?? '';
-        $_SESSION['role'] = $user['role'];
-        $_SESSION['login_success'] = "Login successful! Welcome " . ($user['first_name'] ?? $user['username']) . ".";
-
-        if ($user['role'] === 'admin') {
-            header("Location: ./admin/dashboard.php");
-        } elseif ($user['role'] === 'staff') {
-            header("Location: ./staff/dashboard.php");
-        } elseif ($user['role'] === 'customer') {
-            header("Location: ./customer/dashboard.php");
-        } else {
-            $_SESSION['login_error'] = "Invalid user role";
-            header("Location: index.php");
-        }
-        exit();
-
+if (empty($active_form)) {
+    if (isset($_GET['active']) && $_GET['active'] === 'register') {
+        $active_form = 'register';
     } else {
-        $_SESSION['login_error'] = "Invalid username or password";
-        $_SESSION['active_form'] = "login";
-        header("Location: index.php");
-        exit();
+        $active_form = 'login';
     }
 }
-
-// Handle register
-if (isset($_POST['register'])) {
-    $lname = trim($_POST['last_name']);
-    $fname = trim($_POST['first_name']);
-    $email = trim($_POST['email']);
-    $contact_no = trim($_POST['contact_no']);
-    $address = trim($_POST['address']);
-    $username = trim($_POST['username']);
-    $password = trim($_POST['password']);
-    $role = $_POST['role'] ?? 'customer';
-
-    $errors = [];
-
-    // Validate email
-    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $errors[] = "Invalid email address format";
-    }
-
-    // Validate contact number
-    $cleanContact = preg_replace('/[\s\-\(\)]/', '', $contact_no);
-    
-    if (!preg_match('/^(\+?63|0)[0-9]{10}$/', $cleanContact)) {
-        $errors[] = "Invalid contact number. Please use Philippine format (e.g., 09123456789)";
-    }
-
-    if (!ctype_digit($cleanContact)) {
-        $errors[] = "Contact number should contain only numbers";
-    }
-
-    if (strlen($cleanContact) < 10 || strlen($cleanContact) > 13) {
-        $errors[] = "Contact number should be 10-13 digits";
-    }
-
-    // Check if username exists
-    $stmt = $conn->prepare("SELECT username FROM tb_users WHERE username = ?");
-    $stmt->bindParam(1, $username);
-    $stmt->execute();
-    
-    if ($stmt->fetch()) {
-        $errors[] = "Username already exists";
-    }
-
-    // Check if email already exists
-    $stmt = $conn->prepare("SELECT email FROM tb_customers WHERE email = ?");
-    $stmt->bindParam(1, $email);
-    $stmt->execute();
-    
-    if ($stmt->fetch()) {
-        $errors[] = "Email already registered";
-    }
-
-    // Check if contact number already exists
-    $stmt = $conn->prepare("SELECT contact_no FROM tb_customers WHERE contact_no = ?");
-    $stmt->bindParam(1, $contact_no);
-    $stmt->execute();
-    
-    if ($stmt->fetch()) {
-        $errors[] = "Contact number already registered";
-    }
-
-    if (!empty($errors)) {
-        $_SESSION['register_error'] = implode("<br>", $errors);
-        $_SESSION['active_form'] = "register";
-        header("Location: index.php");
-        exit();
-    }
-
-    try {
-        $conn->beginTransaction();
-  
-        $stmt1 = $conn->prepare("INSERT INTO tb_users (username, password, role) VALUES (?, ?, ?)");
-        $stmt1->bindParam(1, $username);
-        $stmt1->bindParam(2, $password);
-        $stmt1->bindParam(3, $role);
-        $stmt1->execute();
-        
-        $user_id = $conn->lastInsertId();
-
-        $stmt2 = $conn->prepare("INSERT INTO tb_customers (last_name, first_name, email, contact_no, address, user_id) VALUES (?, ?, ?, ?, ?, ?)");
-        $stmt2->bindParam(1, $lname);
-        $stmt2->bindParam(2, $fname);
-        $stmt2->bindParam(3, $email);
-        $stmt2->bindParam(4, $contact_no);
-        $stmt2->bindParam(5, $address);
-        $stmt2->bindParam(6, $user_id);
-        $stmt2->execute();
-
-        $conn->commit();
-        $_SESSION['register_success'] = "Registration successful! Please login.";
-        $_SESSION['active_form'] = "login";
-        header("Location: index.php");
-        exit();
-    } catch (Exception $e) {
-        $conn->rollBack();
-        $_SESSION['register_error'] = "Registration failed: " . $e->getMessage();
-        $_SESSION['active_form'] = "register";
-        header("Location: index.php");
-        exit();
-    }
-}
-
-// Get the active form
-if (isset($_GET['active'])) {
-    $active_form = $_GET['active'];
-} elseif (isset($_SESSION['active_form'])) {
-    $active_form = $_SESSION['active_form'];
-} else {
-    $active_form = 'login';
-}
-
-$login_error = $_SESSION['login_error'] ?? '';
-$register_error = $_SESSION['register_error'] ?? '';
-$register_success = $_SESSION['register_success'] ?? '';
-unset($_SESSION['login_error'], $_SESSION['register_error'], $_SESSION['register_success'], $_SESSION['active_form']);
 ?>
 <!DOCTYPE html>
 <html lang="en">
 
 <head>
     <meta charset="UTF-8">
-    <title>Login</title>
-    <link rel="stylesheet" href="./admin/css/bootstrap.css">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Poultry Production, Inventory, Sales Tracking & Ordering System</title>
     <style>
-        /* Your CSS styles here */
         * {
             margin: 0;
             padding: 0;
@@ -183,11 +25,10 @@ unset($_SESSION['login_error'], $_SESSION['register_error'], $_SESSION['register
         }
 
         body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            font-family: 'Arial', sans-serif;
+            line-height: 1.6;
+            color: #212529;
             background-color: #fEF8E9;
-            color: #333;
-            min-height: 100vh;
-            padding: 0;
         }
 
         header {
@@ -259,285 +100,420 @@ unset($_SESSION['login_error'], $_SESSION['register_error'], $_SESSION['register
             transform: translateY(-2px);
         }
 
-        .container {
-            max-width: 450px;
+        .hero {
+            background: linear-gradient(135deg, #F9E816 80%, #FFCC0F 20%);
+            background-size: cover;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            color: #009563;
+            margin-top: 80px;
+        }
+
+        .hero-content h1 {
+            font-size: 3.5rem;
+            margin-bottom: 1rem;
+            animation: fadeInUp 1s ease-out;
+            background: linear-gradient(45deg, #009563, #00bb64);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .hero-content p {
+            font-size: 1.3rem;
+            margin: 0 auto 2rem auto;
+            max-width: 800px;
+            animation: fadeInUp 1s ease-out 0.2s both;
+        }
+
+        .cta-btn {
+            background: #009563;
+            color: #F9E816;
+            padding: 1.2rem 3rem;
+            text-decoration: none;
+            border-radius: 50px;
+            font-weight: bold;
+            font-size: 1.2rem;
+            box-shadow: 0 10px 30px rgba(253, 126, 20, 0.4);
+            transition: all 0.4s;
+            animation: fadeInUp 1s ease-out 0.4s both;
+        }
+
+        .cta-btn:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 20px 40px rgba(253, 126, 20, 0.6);
+        }
+
+        section {
+            padding: 6rem 2rem;
+            /* max-width: 1200px; */
             margin: 0 auto;
-            padding: 20px;
-            margin-top: 100px;
-        }
-
-        .form-box {
-            padding: 40px;
-            background: white;
-            border-radius: 15px;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
-            display: none;
-            margin: 50px auto;
-            border: 2px solid rgba(0, 149, 99, 0.2);
-        }
-
-        .form-box.active {
-            display: block;
         }
 
         h2 {
-            color: #009563;
-            font-weight: 600;
             text-align: center;
-            margin-bottom: 25px;
+            font-size: 2.8rem;
+            margin-bottom: 1rem;
+            color: #28a745;
         }
 
-        input[type="text"],
-        input[type="password"],
-        input[type="email"],
-        input[type="tel"],
-        select {
-            width: 100%;
-            padding: 14px 16px;
-            background: #fafbfc;
-            border: 2px solid #00bb64;
+        .subtitle {
+            text-align: center;
+            font-size: 1.2rem;
+            color: #666;
+            margin-bottom: 4rem;
+        }
+
+        .features {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 2.5rem;
+        }
+
+        .feature-card {
+            background: #ffffff;
+            padding: 3rem 2rem;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+            text-align: center;
+            transition: all 0.4s;
+            height: 100%;
+        }
+
+        .feature-card:hover {
+            transform: translateY(-12px);
+            box-shadow: 0 25px 50px rgba(0, 0, 0, 0.15);
+        }
+
+        .feature-icon {
+            font-size: 4.5rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .feature-card h3 {
+            font-size: 1.8rem;
+            margin-bottom: 1.5rem;
+            color: #28a745;
+        }
+
+        .feature-list {
+            list-style: none;
+            text-align: left;
+        }
+
+        .feature-list li {
+            padding: 0.8rem 0;
+            padding-left: 2rem;
+            position: relative;
+        }
+
+        .feature-list li::before {
+            content: '✓';
+            position: absolute;
+            left: 0;
+            color: #28a745;
+            font-weight: bold;
+            font-size: 1.2rem;
+        }
+
+        .stats {
+            background: linear-gradient(135deg, #f8f9fa, #e9ecef);
+            text-align: center;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 2.5rem;
+        }
+
+        .stat {
+            font-size: 3.5rem;
+            color: #28a745;
+            font-weight: bold;
+            margin-bottom: 0.5rem;
+        }
+
+        .benefits {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 2rem;
+            margin-top: 3rem;
+        }
+
+        .benefit-card {
+            background: linear-gradient(135deg, #28a745, #20c997);
+            color: #ffffff;
+            padding: 2.5rem;
+            border-radius: 15px;
+            text-align: center;
+        }
+        .faq {
+            max-width: 800px;
+            margin: 0 auto;
+        }
+
+        .faq-item {
+            margin-bottom: 1.5rem;
+            border: 2px solid #eee;
             border-radius: 10px;
-            font-size: 15px;
-            margin-bottom: 20px;
-            transition: all 0.3s ease;
+            overflow: hidden;
         }
 
-        input:focus {
-            outline: none;
-            border-color: #FFCC0F;
-            box-shadow: 0 0 0 4px rgba(255, 204, 15, 0.2);
-            background: white;
-            transform: translateY(-2px);
-        }
-
-        ::placeholder {
-            color: #888;
-        }
-
-        button {
-            width: 100%;
-            padding: 14px;
-            background: linear-gradient(135deg, #00bb64, #009563);
-            border: none;
-            border-radius: 10px;
-            color: #fEF8E9;
-            font-size: 16px;
-            font-weight: 600;
+        .faq-question {
+            background: #28a745;
+            color: #ffffff;
+            padding: 1.5rem;
             cursor: pointer;
-            transition: all 0.3s ease;
+            font-weight: bold;
+            transition: background 0.3s;
         }
 
-        button:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 6px 20px rgba(0, 187, 100, 0.4);
+        .faq-question:hover {
+            background: #20c997
         }
 
-        p {
+        .faq-answer {
+            padding: 0;
+            max-height: 0;
+            overflow: hidden;
+            transition: all 0.3s;
+        }
+
+        .faq-answer.active {
+            padding: 1.5rem;
+            max-height: 200px;
+            background: #f8f9fa;
+        }
+
+        footer {
+            background: #212529;
+            color: #ffffff;
             text-align: center;
-            font-size: 14px;
-            margin-top: 20px;
+            padding: 3rem 2rem;
         }
 
-        p a {
-            color: #009563;
-            text-decoration: none;
-            font-weight: 600;
+        .auth-dropdown {
+            position: relative;
         }
 
-        p a:hover {
-            text-decoration: underline;
-            color: #00bb64;
+        .auth-menu {
+            position: absolute;
+            top: 100%;
+            right: 0;
+            background: #ffffff;
+            min-width: 180px;
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+            opacity: 0;
+            visibility: hidden;
+            transform: translateY(-10px);
+            transition: all 0.3s;
+            z-index: 1001;
         }
 
-        .error-message {
-            background: #fee2e2;
-            color: #dc2626;
-            padding: 12px;
-            border-radius: 8px;
-            font-size: 14px;
-            text-align: center;
-            margin-bottom: 20px;
-            border: 1px solid #fecaca;
+        .auth-dropdown:hover .auth-menu {
+            opacity: 1;
+            visibility: visible;
+            transform: translateY(0);
         }
 
-        .success-message {
-            background: #d1fae5;
-            color: #065f46;
-            padding: 12px;
-            border-radius: 8px;
-            font-size: 14px;
-            text-align: center;
-            margin-bottom: 20px;
-            border: 1px solid #a7f3d0;
-        }
-
-        .input-error {
-            border-color: #dc2626 !important;
-            box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.1) !important;
-        }
-
-        .field-error {
-            color: #dc2626;
-            font-size: 12px;
-            margin-top: -15px;
-            margin-bottom: 15px;
+        .auth-menu a {
             display: block;
+            padding: 1rem 1.5rem;
+            color: #212529;
+            text-decoration: none;
+            border-bottom: 1px solid #eee;
+        }
+
+        .auth-menu a:last-child {
+            border-bottom: none;
+        }
+
+        .auth-menu a:hover {
+            background: #f8f9fa;
+            color: #28a745;
+        }
+
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(40px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
         }
 
         @media (max-width: 768px) {
-            .form-box {
-                margin: 20px;
-                padding: 30px 20px;
+            .nav-links {
+                display: none;
+            }
+
+            .hero-content h1 {
+                font-size: 2.5rem;
+            }
+
+            section {
+                padding: 4rem 1rem;
             }
         }
     </style>
 </head>
 
 <body>
-    <?php if ($register_success): ?>
-        <script>
-            alert("<?php echo addslashes($register_success); ?>");
-        </script>
-    <?php endif; ?>
     <header>
         <nav>
             <div class="logo">
                 <div class="logo-img">
-                    <img src="../system/images/logo.png" alt="PoultryPro"
+                    <img src="./system/images/logo.png" alt="PoultryPro"
                         style="width:100%; height:100%; border-radius: inherit; object-fit: cover;">
                 </div>
                 <span class="logo-text">PoultryPro System</span>
             </div>
             <ul class="nav-links">
-                <li><a href="../index.php#home">Home</a></li>
-                <li><a href="../index.php#features">Features</a></li>
-                <li><a href="../index.php#benefits">Benefits</a></li>
-                <li><a href="#" onclick="showForm('login-form')">Login</a></li>
-                <li><a href="#" onclick="showForm('register-form')">Register</a></li>
+                <li><a href="#home">Home</a></li>
+                <li><a href="#features">Features</a></li>
+                <li><a href="#benefits">Benefits</a></li>
+                <li><a href="./system/index.php?active=login">Login</a></li>
+                <li><a href="./system/index.php?active=register">Register</a></li>
             </ul>
         </nav>
     </header>
-    <div class="container">
-        <div class="form-box <?php echo ($active_form == 'login') ? 'active' : ''; ?>" id="login-form">
-            <h2>🐔 Welcome to Poultry Management</h2>
-            <form action="index.php" method="POST">
-                <?php if ($login_error): ?>
-                    <div class="error-message"><?php echo htmlspecialchars($login_error); ?></div>
-                <?php endif; ?>
-                <input type="text" name="username" placeholder="Username" required>
-                <input type="password" name="password" placeholder="Password" required>
-                <button type="submit" name="login">Login 🔐</button>
-                <p>Don't have an account? <a href="#" onclick="showForm('register-form')">Register Here</a></p>
-            </form>
+
+    <section id="home" class="hero">
+        <div class="hero-content">
+            <h1>Complete Poultry Business Management System</h1>
+            <p>Transform your poultry operations with our integrated platform that tracks every aspect from production
+                to delivery. Real-time data, automated workflows, and actionable insights to maximize profitability and
+                efficiency.</p>
+            <a href="#features" class="cta-btn">Discover More</a>
         </div>
-        <div class="form-box <?php echo ($active_form == 'register') ? 'active' : ''; ?>" id="register-form">
-            <h2>📝 Customer Registration</h2>
-            <form action="index.php" method="POST" id="registerForm" onsubmit="return validateRegisterForm()">
-                <?php if ($register_error): ?>
-                    <div class="error-message"><?php echo htmlspecialchars($register_error); ?></div>
-                <?php endif; ?>
-                
-                <input type="text" name="last_name" placeholder="Last Name" required>
-                <input type="text" name="first_name" placeholder="First Name" required>
-                
-                <input type="email" name="email" id="reg_email" placeholder="Email" required>
-                <span class="field-error" id="email_error"></span>
-                
-                <input type="tel" name="contact_no" id="reg_contact" placeholder="Contact Number (e.g., 09123456789)" required>
-                <span class="field-error" id="contact_error"></span>
-                
-                <input type="text" name="address" placeholder="Address" required>
-                <input type="text" name="username" placeholder="Username" required>
-                <input type="password" name="password" placeholder="Password (min 6 characters)" required>
-                <input type="hidden" name="role" value="customer">
-                
-                <button type="submit" name="register">Register 🐓</button>
-                <p>Already registered? <a href="#" onclick="showForm('login-form')">Login Here</a></p>
-            </form>
+    </section>
+
+    <section id="features">
+        <h2>Comprehensive Feature Set</h2>
+        <p class="subtitle">Powerful tools designed specifically for modern poultry businesses of all sizes</p>
+        <div class="features">
+            <div class="feature-card">
+                <div class="feature-icon">🐔</div>
+                <h3>Advanced Poultry Production Tracking</h3>
+                <ul class="feature-list">
+                    <li>Daily egg production monitoring </li>
+                    <li>Layer performance metrics </li>
+                    <li>Mortality rate tracking and alerts</li>
+                </ul>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">📦</div>
+                <h3>Smart Inventory Management</h3>
+                <ul class="feature-list">
+                    <li>Real-time poultry stock levels by category and age</li>
+                    <li>Automatic low-stock reorder notifications</li>
+                    <li>Supplier price comparison and order history</li>
+                </ul>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">💰</div>
+                <h3>Intelligent Sales Tracking</h3>
+                <ul class="feature-list">
+                    <li>Live sales dashboard with real-time revenue tracking</li>
+                    <li>Sales trend analysis by product and period</li>
+                    <li>Payment gateway integration</li>
+
+                </ul>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">📋</div>
+                <h3>Streamlined Ordering System</h3>
+                <ul class="feature-list">
+                    <li>Customer order portal with real-time availability check</li>
+                    <li>Automated order confirmation and status updates</li>
+                    <li>Multi-location inventory allocation</li>
+                </ul>
+            </div>
         </div>
-    </div>
+    </section>
+
+    <section id="benefits" class="stats">
+        <h2>Key Benefits & Proven Results</h2>
+        <p class="subtitle">Transform your poultry business with measurable outcomes</p>
+        <div class="stats-grid">
+            <div>
+                <div class="stat">47%</div>
+                <p>Increased Production Efficiency</p>
+            </div>
+            <div>
+                <div class="stat">99.5%</div>
+                <p>Inventory Accuracy</p>
+            </div>
+            <div>
+                <div class="stat">68%</div>
+                <p>Reduced Manual Work</p>
+            </div>
+            <div>
+                <div class="stat">$240K</div>
+                <p>Average Annual Savings</p>
+            </div>
+        </div>
+        <div class="benefits">
+            <div class="benefit-card">
+                <h3>Reduced Waste</h3>
+                <p>Eliminate overstocking and spoilage with precise inventory forecasting.</p>
+            </div>
+            <div class="benefit-card">
+                <h3>Maximized Revenue</h3>
+                <p>Dynamic pricing and demand forecasting optimize every transaction.</p>
+            </div>
+            <div class="benefit-card">
+                <h3>Compliance Ready</h3>
+                <p>Complete audit trails for food safety and production traceability.</p>
+            </div>
+        </div>
+    </section>
+
+    <footer>
+        <p>&copy; 2024 PoultryPro System | Optimized for Poultry Success | Trusted by 500+ farms worldwide</p>
+    </footer>
 
     <script>
-        function showForm(formId) {
-            document.querySelectorAll('.form-box').forEach(f => f.classList.remove('active'));
-            document.getElementById(formId).classList.add('active');
-        }
-
-        function validateRegisterForm() {
-            let isValid = true;
-            
-            // Validate Email
-            let email = document.getElementById('reg_email').value;
-            let emailError = document.getElementById('email_error');
-            let emailPattern = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-            
-            if (!emailPattern.test(email)) {
-                emailError.textContent = 'Please enter a valid email address (e.g., user@example.com)';
-                document.getElementById('reg_email').classList.add('input-error');
-                isValid = false;
-            } else {
-                emailError.textContent = '';
-                document.getElementById('reg_email').classList.remove('input-error');
-            }
-            
-            // Validate Contact Number
-            let contact = document.getElementById('reg_contact').value;
-            let contactError = document.getElementById('contact_error');
-            let cleanContact = contact.replace(/[\s\-\(\)]/g, '');
-            let contactPattern = /^(\+?63|0)[0-9]{10}$/;
-            
-            if (!contactPattern.test(cleanContact) || cleanContact.length < 10) {
-                contactError.textContent = 'Please enter a valid Philippine number (e.g., 09123456789)';
-                document.getElementById('reg_contact').classList.add('input-error');
-                isValid = false;
-            } else {
-                contactError.textContent = '';
-                document.getElementById('reg_contact').classList.remove('input-error');
-            }
-            
-            return isValid;
-        }
-
-        // Real-time validation
-        document.addEventListener('DOMContentLoaded', function() {
-            document.getElementById('reg_email').addEventListener('blur', function() {
-                let email = this.value;
-                let emailError = document.getElementById('email_error');
-                let emailPattern = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-                
-                if (email && !emailPattern.test(email)) {
-                    emailError.textContent = 'Please enter a valid email address';
-                    this.classList.add('input-error');
-                } else {
-                    emailError.textContent = '';
-                    this.classList.remove('input-error');
-                }
-            });
-
-            document.getElementById('reg_contact').addEventListener('blur', function() {
-                let contact = this.value;
-                let contactError = document.getElementById('contact_error');
-                let cleanContact = contact.replace(/[\s\-\(\)]/g, '');
-                let contactPattern = /^(\+?63|0)[0-9]{10}$/;
-                
-                if (contact && (!contactPattern.test(cleanContact) || cleanContact.length < 10)) {
-                    contactError.textContent = 'Please enter a valid Philippine number (e.g., 09123456789)';
-                    this.classList.add('input-error');
-                } else {
-                    contactError.textContent = '';
-                    this.classList.remove('input-error');
-                }
-            });
-
-            document.getElementById('reg_contact').addEventListener('input', function() {
-                // Only allow numbers and +
-                let cleaned = this.value.replace(/[^0-9+]/g, '');
-                if (cleaned.length > 13) {
-                    cleaned = cleaned.slice(0, 13);
-                }
-                this.value = cleaned;
+        document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+            anchor.addEventListener('click', e => {
+                e.preventDefault();
+                const target = document.querySelector(anchor.getAttribute('href'));
+                if (target) target.scrollIntoView({ behavior: 'smooth' });
             });
         });
+
+        document.querySelectorAll('.faq-question').forEach(q => {
+            q.addEventListener('click', () => q.nextElementSibling.classList.toggle('active'));
+        });
+
+        const stats = document.querySelectorAll('.stat');
+        const observer = new IntersectionObserver(entries => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    stats.forEach(stat => {
+                        const target = parseFloat(stat.textContent);
+                        let start = 0;
+                        const timer = setInterval(() => {
+                            start += target / 50;
+                            if (start >= target) {
+                                stat.textContent = target.toFixed(1) + '%';
+                                clearInterval(timer);
+                            } else stat.textContent = start.toFixed(1);
+                        }, 20);
+                    });
+                }
+            });
+        });
+        observer.observe(document.querySelector('.stats'));
     </script>
 </body>
 
